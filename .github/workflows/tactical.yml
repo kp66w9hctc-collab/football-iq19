@@ -31,42 +31,48 @@ jobs:
                   return json.load(r)["data"]
 
           def records(obj, key):
-              if isinstance(obj, list):
-                  return obj
-              return obj[key]
+              return obj if isinstance(obj, list) else obj[key]
+
+          def is_italian(league):
+              country = league.get("country")
+              values = [country, league.get("country_code")]
+              if isinstance(country, dict):
+                  values.extend(country.values())
+              return any(
+                  str(v).strip().lower() in
+                  ["it", "ita", "italy", "italia"]
+                  for v in values
+              )
 
           leagues = records(get("leagues"), "leagues")
 
+          candidates = []
           for league in leagues:
               if league.get("name") == "Serie A":
-                  print("Campionato trovato:", league)
-
-          candidates = [
-              l for l in leagues
-              if l.get("name") == "Serie A"
-              and "ital" in json.dumps(l).lower()
-          ]
+                  print("ID:", league.get("id"))
+                  print("Nazione:", league.get("country"))
+                  print("Codice:", league.get("country_code"))
+                  if is_italian(league):
+                      candidates.append(league)
 
           if len(candidates) != 1:
-              raise RuntimeError("Verificare identificativo Serie A")
+              raise RuntimeError("Identificazione non univoca")
 
           league = candidates[0]
+          print("Serie A italiana:", league["id"])
+
           matches = records(
-              get("leagues/" + league["id"] + "/matches?season=2026%2F2027"),
+              get("leagues/" + league["id"] +
+                  "/matches?season=2026%2F2027&status=played"),
               "matches"
           )
-
-          matches = [
-              m for m in matches
-              if m.get("status") == "finished"
-          ]
 
           matches.sort(
               key=lambda m: m.get("time_utc") or "",
               reverse=True
           )
 
-          print("Partite concluse:", len(matches))
+          print("Partite disponibili:", len(matches))
 
           if not matches:
               raise RuntimeError("Nessuna partita disponibile")
