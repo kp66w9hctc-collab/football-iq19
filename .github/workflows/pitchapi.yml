@@ -1,0 +1,25 @@
+name: PitchAPI Connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-connection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Test PitchAPI
+        env:
+          PITCH_KEY: ${{ secrets.PITCHAPI_API_KEY }}
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 30 \
+            -H "X-API-KEY: $PITCH_KEY" \
+            -o /tmp/leagues.json \
+            https://api.pitchapi.dev/v1/leagues
+          python -m json.tool /tmp/leagues.json > /dev/null
+          echo "Connessione PitchAPI riuscita!"
