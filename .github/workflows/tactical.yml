@@ -1,0 +1,88 @@
+name: Tactical Intelligence
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tactical-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Analisi dati Serie A
+        env:
+          PITCH_KEY: ${{ secrets.PITCHAPI_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+          import urllib.error
+
+          def get(path):
+              req = urllib.request.Request(
+                  "https://api.pitchapi.dev/v1/" + path,
+                  headers={"X-API-KEY": os.environ["PITCH_KEY"]}
+              )
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)["data"]
+
+          def records(obj, key):
+              if isinstance(obj, list):
+                  return obj
+              return obj[key]
+
+          leagues = records(get("leagues"), "leagues")
+
+          for league in leagues:
+              if league.get("name") == "Serie A":
+                  print("Campionato trovato:", league)
+
+          candidates = [
+              l for l in leagues
+              if l.get("name") == "Serie A"
+              and "ital" in json.dumps(l).lower()
+          ]
+
+          if len(candidates) != 1:
+              raise RuntimeError("Verificare identificativo Serie A")
+
+          league = candidates[0]
+          matches = records(
+              get("leagues/" + league["id"] + "/matches?season=2026%2F2027"),
+              "matches"
+          )
+
+          matches = [
+              m for m in matches
+              if m.get("status") == "finished"
+          ]
+
+          matches.sort(
+              key=lambda m: m.get("time_utc") or "",
+              reverse=True
+          )
+
+          print("Partite concluse:", len(matches))
+
+          if not matches:
+              raise RuntimeError("Nessuna partita disponibile")
+
+          for match in matches[:3]:
+              mid = match["id"]
+              print("PARTITA:", mid)
+
+              for endpoint in [
+                  "lineups", "advanced", "stats", "players"
+              ]:
+                  try:
+                      data = get("matches/" + mid + "/" + endpoint)
+                      print(endpoint, json.dumps(data)[:1600])
+                  except urllib.error.HTTPError as e:
+                      print(endpoint, "HTTP", e.code)
+
+          print("Verifica tattica completata")
+          PY
