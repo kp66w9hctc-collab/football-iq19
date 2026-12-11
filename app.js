@@ -167,3 +167,30 @@ function lineupSection07(data,h,a,d){const match=findPrematch07(prematch07,h,a,d
  return html+'<p class="note muted">Infortuni e squalifiche: fonte verificata non ancora collegata. Non vengono inferiti dalle esclusioni.</p></div>';}
 const oldHTML07=tacticalHTML;tacticalHTML=function(data,h,a,d){return lineupSection07(data,h,a,d)+oldHTML07(data,h,a,d);};
 if(typeof module!=='undefined')Object.assign(module.exports,{findPrematch07,playerProfiles07,per9007,unit07,lineupSection07});
+
+// v0.7.1: contextual synthesis and observed player splits; no causal adjustment.
+function playerSplit071(records,rs,team,date,id){
+ const key=teamKey(team), games=records.filter(r=>r.t===key&&r.d<date&&!r.competition&&r.starters?.length===11).sort((a,b)=>a.d.localeCompare(b.d));
+ const last=games.at(-1), chosen=games.filter(r=>last?.coach&&r.coach===last.coach).slice(-20);
+ const groups=[[],[]];
+ for(const r of chosen){const row=rs.find(x=>x.d===r.d&&teamKey(x.h)===(r.venue==='home'?key:r.opp)&&teamKey(x.a)===(r.venue==='home'?r.opp:key));if(!row)continue;const side=r.venue==='home'?'H':'A';groups[r.starters.some(s=>s.player_id===id)?0:1].push({g:row[side+'G'],s:row[side+'S'],c:row[side+'C']});}
+ return groups.map(g=>({n:g.length,g:mean(g.map(x=>x.g)),s:mean(g.map(x=>x.s)),c:mean(g.map(x=>x.c))}));
+}
+function referee071(snapshot,rs,date){
+ const name=snapshot?.referee;if(!name)return null;
+ const seen=new Set(),games=[];
+ for(const ref of Object.values(prematch07?.referees||{})){const m=ref.match,d=localMatchDate(m);if(ref.name!==name||!d||d>=date)continue;const r=rs.find(x=>x.d===d&&teamKey(x.h)===teamKey(m.home_team?.name)&&teamKey(x.a)===teamKey(m.away_team?.name));if(!r||seen.has(rowkey(r)))continue;seen.add(rowkey(r));games.push(r);}
+ const stats={};for(const k of ['F','Y','R']){const values=games.filter(r=>Number.isFinite(r['H'+k])&&Number.isFinite(r['A'+k])).map(r=>r['H'+k]+r['A'+k]);stats[k]={n:values.length,v:mean(values)};}
+ return {name,n:games.length,stats};
+}
+function synthesis071(data,h,a,d,rs){
+ const all=[...data.records,...cupRecords].sort((x,y)=>x.d.localeCompare(y.d));const H=tacticalProfile(all,h,d),A=tacticalProfile(all,a,d),b=benchmark(data.records,d);const snap=findPrematch07(prematch07,h,a,d);const wh=workload(data.records,h,d),wa=workload(data.records,a,d);
+ let html='<div class="tactical-card"><h3>Relazione pre-partita · sintesi</h3>';
+ const scenarios=comparativeScenarios(H,A,b,h,a);const form=formationScenario(H,A,h,a);if(form)html+='<p>'+esc(form)+'</p>';if(scenarios.length)html+='<p>'+esc(scenarios.slice(0,3).join(' '))+'</p>';else html+='<p>Le differenze disponibili non permettono di individuare uno scenario dominante con sufficiente evidenza.</p>';
+ if(wh.rest!=null&&wa.rest!=null)html+=`<p>${esc(h)} ha ${wh.rest} giorni tra le gare, ${esc(a)} ${wa.rest}. Impegni negli ultimi 14 giorni: ${wh.n14} e ${wa.n14}. Il riposo è un fattore contestuale, non misura diretta della fatica.</p>`;
+ for(const [side,t] of [['home',h],['away',a]]){const fresh=snap?.lineups?.[side];if(fresh?.starters?.length!==11){html+=`<p>${esc(t)}: XI aggiornato non disponibile; nessuna assenza dedotta.</p>`;continue;}const prof=playerProfiles07(all,t,d),ids=new Set(fresh.starters.map(x=>x.player_id));const excluded=prof.players.filter(p=>prof.games>=3&&p.starts/prof.games>=.6&&!ids.has(p.id));html+=`<p>${esc(t)}: XI ${fresh.confirmed===true?'ufficiale':'probabile'}; ${excluded.length} titolari abituali non schierati. Motivo non documentato.</p>`;for(const p of excluded.slice(0,3)){const [withP,withoutP]=playerSplit071(data.records,rs,t,d,p.id);if(Math.min(withP.n,withoutP.n)<3)continue;html+=`<p class="note">${esc(p.name)}: gol medi di squadra con / senza partenza da titolare ${fmt(withP.g)} / ${fmt(withoutP.g)} (${withP.n}/${withoutP.n} gare). Confronto osservazionale, non effetto causale; avversari e contesto non controllati.</p>`;}}
+ const ref=referee071(snap,rs,d);html+='<h4>Arbitro</h4>';if(!ref)html+='<p class="note">Designazione pre-partita non disponibile.</p>';else{html+=`<p>${esc(ref.name)} · ${ref.n} gare precedenti abbinate.</p>`;for(const [k,n] of [['F','Falli'],['Y','Gialli'],['R','Rossi']]){const x=ref.stats[k];html+=`<p class="note">${n} totali per gara: ${x.n>=5?fmt(x.v):'campione insufficiente'} (n=${x.n}).</p>`;}}
+ html+='<p class="note muted">Copertura: '+H.chosen.length+' / '+A.chosen.length+' gare sotto gli ultimi tecnici osservati. Coppe nazionali e assenze mediche non confermate restano lacune. Questa sintesi non modifica le probabilità del modello integrato.</p></div>';return html;
+}
+const prior071=tacticalHTML;tacticalHTML=function(data,h,a,d){return synthesis071(data,h,a,d,leagueRows().filter(r=>r.d<d))+prior071(data,h,a,d);};
+if(typeof module!=='undefined')Object.assign(module.exports,{playerSplit071,synthesis071,referee071});
